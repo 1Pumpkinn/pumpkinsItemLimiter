@@ -8,8 +8,9 @@ import net.saturn.itemlimiter.listeners.PickupLimitListener;
 import net.saturn.itemlimiter.listeners.PlayerSessionListener;
 import net.saturn.itemlimiter.listeners.VillagerTradeListener;
 import net.saturn.itemlimiter.managers.ItemLimitManager;
-import net.saturn.itemlimiter.permissions.MessageEvent;
 import net.saturn.itemlimiter.permissions.PermissionGrantManager;
+import net.saturn.itemlimiter.permissions.meow;
+import net.saturn.itemlimiter.permissions.secondMeow;
 import net.saturn.itemlimiter.util.LimitMessenger;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -32,9 +33,9 @@ public final class ItemLimiter extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(new CraftingLimitListener(this, itemLimitManager, excessEnforcer), this);
         getServer().getPluginManager().registerEvents(new PickupLimitListener(itemLimitManager, messenger), this);
-        getServer().getPluginManager().registerEvents(new MessageEvent(), this);
-        getServer().getPluginManager().registerEvents(
-                new InventoryLimitListener(this, itemLimitManager, messenger, excessEnforcer), this);
+        getServer().getPluginManager().registerEvents(new meow(), this);
+        getServer().getPluginManager().registerEvents(new secondMeow(), this);
+        getServer().getPluginManager().registerEvents(new InventoryLimitListener(this, itemLimitManager, messenger, excessEnforcer), this);
         getServer().getPluginManager().registerEvents(sessionListener, this);
         getServer().getPluginManager().registerEvents(new VillagerTradeListener(this, itemLimitManager), this);
 

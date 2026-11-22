@@ -4,6 +4,8 @@ plugins {
     id 'xyz.jpenilla.run-paper' version '3.1.0'
 }
 
+version = '1.0.0'
+
 repositories {
     mavenCentral()
 
@@ -49,9 +51,9 @@ tasks {
     }
 
     processResources {
-        def props = [version: version]
+        def props = [version: project.version]
 
-        filesMatching('paper-plugin.yml') {
+        filesMatching(['plugin.yml', 'paper-plugin.yml']) {
             expand(props)
         }
     }
