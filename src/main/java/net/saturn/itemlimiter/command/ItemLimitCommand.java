@@ -332,6 +332,7 @@ public class ItemLimitCommand implements CommandExecutor, TabCompleter {
     private boolean handleReload(CommandSender sender) {
         plugin.reloadConfig();
         itemLimitManager.load();
+        plugin.getPermissionGrantManager().load();
         sender.sendMessage(colorize("&aReloaded config.yml and limited-items.yml!"));
         return true;
     }

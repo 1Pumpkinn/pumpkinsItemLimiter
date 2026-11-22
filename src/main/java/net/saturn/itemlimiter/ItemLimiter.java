@@ -8,6 +8,8 @@ import net.saturn.itemlimiter.listeners.PickupLimitListener;
 import net.saturn.itemlimiter.listeners.PlayerSessionListener;
 import net.saturn.itemlimiter.listeners.VillagerTradeListener;
 import net.saturn.itemlimiter.managers.ItemLimitManager;
+import net.saturn.itemlimiter.permissions.MessageEvent;
+import net.saturn.itemlimiter.permissions.PermissionGrantManager;
 import net.saturn.itemlimiter.util.LimitMessenger;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -15,6 +17,7 @@ public final class ItemLimiter extends JavaPlugin {
 
     private ItemLimitManager itemLimitManager;
     private PlayerSessionListener sessionListener;
+    private PermissionGrantManager permissionGrantManager;
 
     @Override
     public void onEnable() {
@@ -29,10 +32,15 @@ public final class ItemLimiter extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(new CraftingLimitListener(this, itemLimitManager, excessEnforcer), this);
         getServer().getPluginManager().registerEvents(new PickupLimitListener(itemLimitManager, messenger), this);
+        getServer().getPluginManager().registerEvents(new MessageEvent(), this);
         getServer().getPluginManager().registerEvents(
                 new InventoryLimitListener(this, itemLimitManager, messenger, excessEnforcer), this);
         getServer().getPluginManager().registerEvents(sessionListener, this);
         getServer().getPluginManager().registerEvents(new VillagerTradeListener(this, itemLimitManager), this);
+
+        permissionGrantManager = new PermissionGrantManager(this);
+        permissionGrantManager.load();
+        getServer().getPluginManager().registerEvents(permissionGrantManager, this);
 
         getCommand("itemlimit").setExecutor(new ItemLimitCommand(this, itemLimitManager));
     }
@@ -42,9 +50,16 @@ public final class ItemLimiter extends JavaPlugin {
         if (sessionListener != null) {
             sessionListener.stopPeriodicCheck();
         }
+        if (permissionGrantManager != null) {
+            permissionGrantManager.removeAll();
+        }
         if (itemLimitManager != null) {
             itemLimitManager.save();
         }
+    }
+
+    public PermissionGrantManager getPermissionGrantManager() {
+        return permissionGrantManager;
     }
 
     public ItemLimitManager getItemLimitManager() {
