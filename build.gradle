@@ -1,3 +1,12 @@
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.guardsquare:proguard-gradle:7.6.1'
+    }
+}
+
 plugins {
     id 'java-library'
     id 'com.gradleup.shadow' version '9.0.0'
@@ -34,7 +43,7 @@ java {
 
 tasks {
     shadowJar {
-        archiveClassifier.set('')
+        archiveClassifier.set('shaded')
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
         minimize()
         mergeServiceFiles()
@@ -57,4 +66,34 @@ tasks {
             expand(props)
         }
     }
+}
+
+import proguard.gradle.ProGuardTask
+
+tasks.register('obfuscate', ProGuardTask) {
+    dependsOn tasks.shadowJar
+
+    injars tasks.shadowJar.archiveFile
+    outjars layout.buildDirectory.file("libs/${project.name}-${project.version}.jar")
+
+    // Point this at your toolchain's JDK modules, not the system Java
+    def javaHome = javaToolchains.launcherFor(java.toolchain).get().metadata.installationPath.asFile.absolutePath
+    libraryjars "${javaHome}/jmods/java.base.jmod", jarfilter: '!**.jar', filter: '!module-info.class'
+
+    // Keep the plugin main class and anything Bukkit/Paper loads by reflection
+    keep 'class net.saturn.itemlimiter.ItemLimiter { public protected *; }'
+    keep 'class net.saturn.itemlimiter.** { public protected *; }'
+    keepclassmembers 'class * implements org.bukkit.event.Listener { *; }'
+    keepclassmembers 'class * implements org.bukkit.command.CommandExecutor { *; }'
+    keepclassmembers 'class * implements org.bukkit.command.TabCompleter { *; }'
+
+    dontwarn '**'
+    dontoptimize()
+    dontnote '**'
+
+    keepattributes '*Annotation*,Signature,InnerClasses'
+}
+
+tasks.named('build') {
+    dependsOn tasks.named('obfuscate')
 }
