@@ -50,11 +50,11 @@ public class VillagerTradeListener implements Listener {
 
         Material material = result.getType();
 
-        if (!itemLimitManager.isItemLimited(material)) {
+        if (!itemLimitManager.isItemLimited(player, material)) {
             return;
         }
 
-        Integer limit = itemLimitManager.getLimit(material);
+        Integer limit = itemLimitManager.getLimit(player, material);
 
         // If completely banned
         if (limit == 0) {

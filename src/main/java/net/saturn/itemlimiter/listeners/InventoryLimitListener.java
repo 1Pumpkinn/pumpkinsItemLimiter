@@ -46,20 +46,20 @@ public class InventoryLimitListener implements Listener {
         Material offHandMat = offHandItem != null ? offHandItem.getType() : Material.AIR;
         Material mainHandMat = mainHandItem != null ? mainHandItem.getType() : Material.AIR;
 
-        boolean offHandLimited = offHandMat != Material.AIR && itemLimitManager.isItemLimited(offHandMat);
-        boolean mainHandLimited = mainHandMat != Material.AIR && itemLimitManager.isItemLimited(mainHandMat);
+        boolean offHandLimited = offHandMat != Material.AIR && itemLimitManager.isItemLimited(player, offHandMat);
+        boolean mainHandLimited = mainHandMat != Material.AIR && itemLimitManager.isItemLimited(player, mainHandMat);
 
         if (!offHandLimited && !mainHandLimited) return;
 
         // A hand swap doesn't change the total count, so only a fully
         // banned item (limit 0) needs to block it.
-        if (offHandLimited && itemLimitManager.getLimit(offHandMat) == 0) {
+        if (offHandLimited && itemLimitManager.getLimit(player, offHandMat) == 0) {
             event.setCancelled(true);
             messenger.sendBlocked(player, offHandMat, 0);
             return;
         }
 
-        if (mainHandLimited && itemLimitManager.getLimit(mainHandMat) == 0) {
+        if (mainHandLimited && itemLimitManager.getLimit(player, mainHandMat) == 0) {
             event.setCancelled(true);
             messenger.sendBlocked(player, mainHandMat, 0);
         }
@@ -135,7 +135,7 @@ public class InventoryLimitListener implements Listener {
         if (moving == null || moving.getType() == Material.AIR) return;
 
         Material material = moving.getType();
-        if (!itemLimitManager.isItemLimited(material)) return;
+        if (!itemLimitManager.isItemLimited(player, material)) return;
 
         if (isOffhandSlot) {
             handleOffhandClick(event, player, material, moving);
@@ -144,7 +144,7 @@ public class InventoryLimitListener implements Listener {
 
         if (!isAddingToPlayer(action, clicked, playerInv)) return;
 
-        int limit = itemLimitManager.getLimit(material);
+        int limit = itemLimitManager.getLimit(player, material);
         int current = itemLimitManager.countItemInInventory(player, material);
 
         if (limit == 0) {
@@ -180,7 +180,7 @@ public class InventoryLimitListener implements Listener {
 
     /** Items moving into the off-hand slot specifically (not covered by isAddingToPlayer). */
     private void handleOffhandClick(InventoryClickEvent event, Player player, Material material, ItemStack moving) {
-        int limit = itemLimitManager.getLimit(material);
+        int limit = itemLimitManager.getLimit(player, material);
 
         if (limit == 0) {
             event.setCancelled(true);
@@ -210,9 +210,9 @@ public class InventoryLimitListener implements Listener {
         if (draggedItem == null || draggedItem.getType() == Material.AIR) return;
 
         Material material = draggedItem.getType();
-        if (!itemLimitManager.isItemLimited(material)) return;
+        if (!itemLimitManager.isItemLimited(player, material)) return;
 
-        int limit = itemLimitManager.getLimit(material);
+        int limit = itemLimitManager.getLimit(player, material);
         if (limit == 0) {
             event.setCancelled(true);
             messenger.sendBlocked(player, material, limit);
@@ -260,13 +260,13 @@ public class InventoryLimitListener implements Listener {
         if (clicked == null || clicked.getType() == Material.AIR) return;
 
         Material material = clicked.getType();
-        if (!itemLimitManager.isItemLimited(material)) return;
+        if (!itemLimitManager.isItemLimited(player, material)) return;
 
         Inventory clickedInv = event.getClickedInventory();
         Inventory playerInv = player.getInventory();
         if (clickedInv == playerInv) return; // Only handle container -> player transfers.
 
-        int limit = itemLimitManager.getLimit(material);
+        int limit = itemLimitManager.getLimit(player, material);
 
         // Shift-clicking a crafting result is special: vanilla "craft all"
         // can perform many crafts in a single click (moving far more than
@@ -328,8 +328,8 @@ public class InventoryLimitListener implements Listener {
         ItemStack cursor = player.getItemOnCursor();
         Material material = (cursor == null || cursor.getType() == Material.AIR) ? null : cursor.getType();
 
-        if (material != null && itemLimitManager.isItemLimited(material)) {
-            int limit = itemLimitManager.getLimit(material);
+        if (material != null && itemLimitManager.isItemLimited(player, material)) {
+            int limit = itemLimitManager.getLimit(player, material);
             int current = itemLimitManager.countItemInInventory(player, material);
 
             if (limit == 0 || current >= limit) {
@@ -369,9 +369,9 @@ public class InventoryLimitListener implements Listener {
         if (cursor == null || cursor.getType() == Material.AIR) return;
 
         Material material = cursor.getType();
-        if (!itemLimitManager.isItemLimited(material)) return;
+        if (!itemLimitManager.isItemLimited(player, material)) return;
 
-        int limit = itemLimitManager.getLimit(material);
+        int limit = itemLimitManager.getLimit(player, material);
         int current = itemLimitManager.countItemInInventory(player, material);
 
         if (limit == 0 || current >= limit) {
@@ -389,7 +389,7 @@ public class InventoryLimitListener implements Listener {
     }
 
     private void sweepExcessNextTick(Player player) {
-        if (!itemLimitManager.hasLimitedItems()) return;
+        if (!itemLimitManager.hasAnyLimits()) return;
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             if (player.isOnline()) excessEnforcer.checkAndDropAllExcess(player);
         });
@@ -422,7 +422,7 @@ public class InventoryLimitListener implements Listener {
             player.getInventory().addItem(toAdd);
 
             player.updateInventory();
-            messenger.sendPartial(player, material, canAdd, itemLimitManager.getLimit(material));
+            messenger.sendPartial(player, material, canAdd, itemLimitManager.getLimit(player, material));
         });
     }
 
@@ -441,7 +441,7 @@ public class InventoryLimitListener implements Listener {
             player.setItemOnCursor(null);
             player.updateInventory();
 
-            messenger.sendPartial(player, material, canAdd, itemLimitManager.getLimit(material));
+            messenger.sendPartial(player, material, canAdd, itemLimitManager.getLimit(player, material));
         });
     }
 

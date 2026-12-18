@@ -34,9 +34,9 @@ public class PickupLimitListener implements Listener {
         ItemStack stack = event.getItem().getItemStack();
         Material material = stack.getType();
 
-        if (!itemLimitManager.isItemLimited(material)) return;
+        if (!itemLimitManager.isItemLimited(player, material)) return;
 
-        int limit = itemLimitManager.getLimit(material);
+        int limit = itemLimitManager.getLimit(player, material);
 
         if (limit == 0) {
             event.setCancelled(true);
