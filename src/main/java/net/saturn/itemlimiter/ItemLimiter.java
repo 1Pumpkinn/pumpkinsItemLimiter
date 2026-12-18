@@ -34,7 +34,9 @@ public final class ItemLimiter extends JavaPlugin {
         getServer().getPluginManager().registerEvents(sessionListener, this);
         getServer().getPluginManager().registerEvents(new VillagerTradeListener(this, itemLimitManager), this);
 
-        getCommand("itemlimit").setExecutor(new ItemLimitCommand(this, itemLimitManager));
+        ItemLimitCommand command = new ItemLimitCommand(this, itemLimitManager);
+        getCommand("itemlimit").setExecutor(command);
+        getCommand("itemgroup").setExecutor(command);
     }
 
     @Override

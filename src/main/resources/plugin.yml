@@ -12,6 +12,11 @@ commands:
     usage: /<command> <add|remove|list|check|clear|containers|info|group|reload> [item]
     permission: itemlimiter.admin
     aliases: [ il, limititem, itemban ]
+  itemgroup:
+    description: Shortcut for /itemlimit group - manage per-group item limits
+    usage: /<command> <make|delete|add|remove|list|info|check|clear> [group] [item]
+    permission: itemlimiter.admin
+    aliases: [ igroup, ilgroup ]
 
 permissions:
   itemlimiter.admin:
@@ -24,5 +29,5 @@ permissions:
     description: Item limits affect this player (granted to everyone by default)
     default: true
   # Group permissions (itemlimiter.group.<name>) are created on the fly from
-  # whatever groups you set up with /itemlimit group add - see group-limits.yml.
+  # whatever groups you create with /itemlimit group make - see group-limits.yml.
   # They all default to false, so granting one is what puts a player in that group.

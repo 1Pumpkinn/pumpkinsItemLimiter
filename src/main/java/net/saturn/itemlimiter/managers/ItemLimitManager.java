@@ -31,6 +31,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
 
 public class ItemLimitManager {
 
@@ -61,6 +63,10 @@ public class ItemLimitManager {
     }
 
     private static final String GROUPS_PATH = "groups";
+    /** Every group name, including groups that don't have any items yet. */
+    private static final String GROUP_NAMES_PATH = "group-names";
+    /** Group names end up in a permission node and a YAML path, so keep them simple. */
+    private static final Pattern GROUP_NAME_PATTERN = Pattern.compile("[a-z0-9_-]{1,32}");
     /** Permission node prefix a player needs for a group's overrides to apply to them. */
     private static final String GROUP_PERMISSION_PREFIX = "itemlimiter.group.";
 
@@ -118,13 +124,20 @@ public class ItemLimitManager {
         groupLimits.clear();
         groupData = YamlConfiguration.loadConfiguration(groupDataFile);
 
+        // Groups made with /itemlimit group make but still empty only exist in this list.
+        // (Older files don't have it - their groups are all found in the section below.)
+        for (String name : groupData.getStringList(GROUP_NAMES_PATH)) {
+            groupLimits.computeIfAbsent(name.toLowerCase(Locale.ROOT), g -> new EnumMap<>(Material.class));
+        }
+
         ConfigurationSection groupsSection = groupData.getConfigurationSection(GROUPS_PATH);
         if (groupsSection != null) {
             for (String groupId : groupsSection.getKeys(false)) {
                 ConfigurationSection itemsSection = groupsSection.getConfigurationSection(groupId);
                 if (itemsSection == null) continue;
 
-                Map<Material, Integer> limits = new EnumMap<>(Material.class);
+                Map<Material, Integer> limits = groupLimits.computeIfAbsent(
+                        groupId.toLowerCase(Locale.ROOT), g -> new EnumMap<>(Material.class));
                 for (String key : itemsSection.getKeys(false)) {
                     Material material = Material.matchMaterial(key);
                     if (material == null || material.isLegacy()) {
@@ -132,10 +145,6 @@ public class ItemLimitManager {
                         continue;
                     }
                     limits.put(material, Math.max(0, itemsSection.getInt(key)));
-                }
-
-                if (!limits.isEmpty()) {
-                    groupLimits.put(groupId.toLowerCase(Locale.ROOT), limits);
                 }
             }
         }
@@ -195,6 +204,7 @@ public class ItemLimitManager {
         if (groupData == null) return;
         try {
             groupData.set(GROUPS_PATH, null);
+            groupData.set(GROUP_NAMES_PATH, new ArrayList<>(new TreeSet<>(groupLimits.keySet())));
             for (Map.Entry<String, Map<Material, Integer>> group : groupLimits.entrySet()) {
                 for (Map.Entry<Material, Integer> item : group.getValue().entrySet()) {
                     groupData.set(GROUPS_PATH + "." + group.getKey() + "." + item.getKey().name(), item.getValue());
@@ -283,7 +293,11 @@ public class ItemLimitManager {
 
     /** Like {@link #hasLimitedItems()}, but also true when only groups define any overrides. */
     public boolean hasAnyLimits() {
-        return !limitedItems.isEmpty() || !groupLimits.isEmpty();
+        if (!limitedItems.isEmpty()) return true;
+        for (Map<Material, Integer> limits : groupLimits.values()) {
+            if (!limits.isEmpty()) return true;
+        }
+        return false;
     }
 
     // ------------------------------------------------------------------
@@ -316,46 +330,72 @@ public class ItemLimitManager {
     // lower it below the default - "itemlimiter.off" is still the way to
     // fully exempt someone.
 
-    public boolean addGroupItem(String groupId, Material material, int maxQuantity) {
-        if (groupId == null || groupId.isBlank() || material == null || material.isAir() || maxQuantity < 0) {
-            return false;
-        }
-        String key = groupId.toLowerCase(Locale.ROOT);
-        boolean isNewGroup = !groupLimits.containsKey(key);
+    /** Lowercases and validates a group name. Returns null if it isn't a usable name. */
+    public static String normalizeGroupName(String raw) {
+        if (raw == null) return null;
+        String name = raw.toLowerCase(Locale.ROOT);
+        return GROUP_NAME_PATTERN.matcher(name).matches() ? name : null;
+    }
 
-        groupLimits.computeIfAbsent(key, g -> new EnumMap<>(Material.class)).put(material, maxQuantity);
-        if (isNewGroup) {
-            registerGroupPermissions();
-        }
+    public boolean groupExists(String groupId) {
+        return groupId != null && groupLimits.containsKey(groupId.toLowerCase(Locale.ROOT));
+    }
+
+    /** Creates an empty group. Returns false if the name is invalid or the group already exists. */
+    public boolean makeGroup(String groupId) {
+        String key = normalizeGroupName(groupId);
+        if (key == null || groupLimits.containsKey(key)) return false;
+
+        groupLimits.put(key, new EnumMap<>(Material.class));
+        registerGroupPermissions();
         saveGroupLimits();
         return true;
     }
 
+    /** Deletes a group and everything in it. Returns false if it didn't exist. */
+    public boolean deleteGroup(String groupId) {
+        if (groupLimits.remove(groupId.toLowerCase(Locale.ROOT)) == null) return false;
+
+        registerGroupPermissions();
+        saveGroupLimits();
+        return true;
+    }
+
+    /** Sets what a group is allowed to carry of one item. The group must already exist. */
+    public boolean addGroupItem(String groupId, Material material, int maxQuantity) {
+        if (groupId == null || material == null || material.isAir() || maxQuantity < 0) {
+            return false;
+        }
+        Map<Material, Integer> limits = groupLimits.get(groupId.toLowerCase(Locale.ROOT));
+        if (limits == null) return false;
+
+        limits.put(material, maxQuantity);
+        saveGroupLimits();
+        return true;
+    }
+
+    /** Removes one item from a group. The (possibly now empty) group is kept. */
     public boolean removeGroupItem(String groupId, Material material) {
         Map<Material, Integer> limits = groupLimits.get(groupId.toLowerCase(Locale.ROOT));
         if (limits == null) return false;
 
         boolean removed = limits.remove(material) != null;
-        if (removed) {
-            if (limits.isEmpty()) {
-                groupLimits.remove(groupId.toLowerCase(Locale.ROOT));
-                registerGroupPermissions();
-            }
-            saveGroupLimits();
-        }
+        if (removed) saveGroupLimits();
         return removed;
     }
 
-    public boolean clearGroup(String groupId) {
-        boolean removed = groupLimits.remove(groupId.toLowerCase(Locale.ROOT)) != null;
-        if (removed) {
-            registerGroupPermissions();
-            saveGroupLimits();
-        }
-        return removed;
+    /** Removes every item from a group but keeps the group itself. Returns how many were removed. */
+    public int clearGroupItems(String groupId) {
+        Map<Material, Integer> limits = groupLimits.get(groupId.toLowerCase(Locale.ROOT));
+        if (limits == null || limits.isEmpty()) return 0;
+
+        int count = limits.size();
+        limits.clear();
+        saveGroupLimits();
+        return count;
     }
 
-    /** Every group name that currently has at least one item override. */
+    /** Every group that exists, including ones that have no items yet. */
     public Set<String> getGroupNames() {
         return Collections.unmodifiableSet(groupLimits.keySet());
     }
