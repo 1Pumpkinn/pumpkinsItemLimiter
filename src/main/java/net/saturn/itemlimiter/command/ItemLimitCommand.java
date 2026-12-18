@@ -17,11 +17,16 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 
 public class ItemLimitCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUB_COMMANDS =
-            List.of("add", "remove", "list", "check", "clear", "containers", "info", "reload");
+            List.of("add", "remove", "list", "check", "clear", "containers", "info", "reload", "group");
+
+    private static final List<String> GROUP_SUB_COMMANDS =
+            List.of("add", "remove", "list", "clear", "check", "groups");
 
     // Built once instead of on every tab-complete keystroke.
     private static final List<String> ITEM_NAMES = Arrays.stream(Material.values())
@@ -70,6 +75,8 @@ public class ItemLimitCommand implements CommandExecutor, TabCompleter {
                 return handleReload(sender);
             case "info":
                 return handleInfo(sender, args);
+            case "group":
+                return handleGroup(sender, args);
             default:
                 sendHelp(sender);
                 return true;
@@ -382,6 +389,251 @@ public class ItemLimitCommand implements CommandExecutor, TabCompleter {
         return true;
     }
 
+    // ------------------------------------------------------------------
+    // Groups - per-permission-group item limits
+    // ------------------------------------------------------------------
+
+    private boolean handleGroup(CommandSender sender, String[] args) {
+        if (args.length < 2) {
+            sendGroupHelp(sender);
+            return true;
+        }
+
+        switch (args[1].toLowerCase(Locale.ROOT)) {
+            case "add":
+                return handleGroupAdd(sender, args);
+            case "remove":
+                return handleGroupRemove(sender, args);
+            case "list":
+                return handleGroupList(sender, args);
+            case "clear":
+                return handleGroupClear(sender, args);
+            case "check":
+                return handleGroupCheck(sender, args);
+            case "groups":
+                return handleGroupGroups(sender);
+            default:
+                sendGroupHelp(sender);
+                return true;
+        }
+    }
+
+    private boolean handleGroupAdd(CommandSender sender, String[] args) {
+        if (args.length < 4) {
+            sender.sendMessage(colorize("&cUsage: /itemlimit group add <group> <item> [maxQuantity]"));
+            sender.sendMessage(colorize("&7Example: /itemlimit group add vip ENDER_PEARL 32"));
+            return true;
+        }
+
+        String groupName = args[2];
+
+        int itemEnd = args.length;
+        Integer parsedQuantity = null;
+        if (args.length >= 5) {
+            try {
+                parsedQuantity = Integer.parseInt(args[args.length - 1]);
+                itemEnd = args.length - 1;
+            } catch (NumberFormatException ignored) {
+                // Last token isn't a number, so treat the whole remainder as the item name.
+            }
+        }
+
+        String rawName = String.join(" ", Arrays.copyOfRange(args, 3, itemEnd));
+        Material material = parseMaterial(rawName);
+
+        if (material == null) {
+            sender.sendMessage(colorize("&cInvalid item: &e" + rawName));
+            return true;
+        }
+        if (material == Material.AIR) {
+            sender.sendMessage(colorize("&cYou cannot limit AIR!"));
+            return true;
+        }
+
+        int maxQuantity = parsedQuantity != null ? parsedQuantity : 0;
+        if (maxQuantity < 0) {
+            sender.sendMessage(colorize("&cQuantity cannot be negative!"));
+            return true;
+        }
+        if (maxQuantity > 2304) { // 36 stacks (full inventory)
+            sender.sendMessage(colorize("&cQuantity cannot exceed 2304 (36 stacks)!"));
+            return true;
+        }
+
+        itemLimitManager.addGroupItem(groupName, material, maxQuantity);
+
+        String permission = ItemLimitManager.groupPermission(groupName);
+        sender.sendMessage(colorize("&aPlayers with &e" + permission + " &acan now have up to &6"
+                + maxQuantity + " &a" + formatMaterialName(material) + "&a."));
+        sender.sendMessage(colorize("&7This only raises their limit above the default (and other groups) - it never lowers it."));
+
+        return true;
+    }
+
+    private boolean handleGroupRemove(CommandSender sender, String[] args) {
+        if (args.length < 4) {
+            sender.sendMessage(colorize("&cUsage: /itemlimit group remove <group> <item>"));
+            return true;
+        }
+
+        String groupName = args[2];
+        String rawName = String.join(" ", Arrays.copyOfRange(args, 3, args.length));
+        Material material = parseMaterial(rawName);
+
+        if (material == null) {
+            sender.sendMessage(colorize("&cInvalid item: &e" + rawName));
+            return true;
+        }
+
+        if (!itemLimitManager.removeGroupItem(groupName, material)) {
+            sender.sendMessage(colorize("&e" + groupName + " &chas no override for &e" + formatMaterialName(material)));
+            return true;
+        }
+
+        sender.sendMessage(colorize("&aRemoved &e" + groupName + "&a's override for &e" + formatMaterialName(material)));
+        return true;
+    }
+
+    private boolean handleGroupList(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(colorize("&cUsage: /itemlimit group list <group> [page]"));
+            return true;
+        }
+
+        String groupName = args[2];
+        Map<Material, Integer> limits = itemLimitManager.getGroupLimits(groupName);
+
+        if (limits.isEmpty()) {
+            sender.sendMessage(colorize("&e" + groupName + " &chas no item overrides."));
+            sender.sendMessage(colorize("&7Use &e/itemlimit group add " + groupName + " <item> [quantity] &7to add one."));
+            return true;
+        }
+
+        int page = 1;
+        int itemsPerPage = 10;
+
+        if (args.length >= 4) {
+            try {
+                page = Integer.parseInt(args[3]);
+            } catch (NumberFormatException e) {
+                sender.sendMessage(colorize("&cInvalid page number!"));
+                return true;
+            }
+        }
+
+        List<Map.Entry<Material, Integer>> entries = new ArrayList<>(limits.entrySet());
+        entries.sort(Map.Entry.comparingByKey(Comparator.comparing(Material::name)));
+
+        int totalPages = (int) Math.ceil((double) entries.size() / itemsPerPage);
+
+        if (page < 1 || page > totalPages) {
+            sender.sendMessage(colorize("&cInvalid page! Valid pages: 1-" + totalPages));
+            return true;
+        }
+
+        int startIndex = (page - 1) * itemsPerPage;
+        int endIndex = Math.min(startIndex + itemsPerPage, entries.size());
+
+        sender.sendMessage(colorize("&6&m----------&r &e&lGroup: " + groupName + " &7(Page " + page + "/" + totalPages + ") &6&m----------"));
+
+        for (int i = startIndex; i < endIndex; i++) {
+            Map.Entry<Material, Integer> entry = entries.get(i);
+            String itemName = formatMaterialName(entry.getKey());
+            int limit = entry.getValue();
+
+            if (limit == 0) {
+                sender.sendMessage(colorize("&8• &e" + itemName + " &c[banned unless another group raises it]"));
+            } else {
+                sender.sendMessage(colorize("&8• &e" + itemName + " &7- Max: &6" + limit));
+            }
+        }
+
+        if (page < totalPages) {
+            sender.sendMessage("");
+            sender.sendMessage(colorize("&7Use &e/itemlimit group list " + groupName + " " + (page + 1) + " &7for the next page."));
+        }
+
+        sender.sendMessage(colorize("&6&m---------------------------------------"));
+
+        return true;
+    }
+
+    private boolean handleGroupClear(CommandSender sender, String[] args) {
+        if (args.length < 3) {
+            sender.sendMessage(colorize("&cUsage: /itemlimit group clear <group>"));
+            return true;
+        }
+
+        String groupName = args[2];
+        if (!itemLimitManager.clearGroup(groupName)) {
+            sender.sendMessage(colorize("&e" + groupName + " &chas no overrides to clear."));
+            return true;
+        }
+
+        sender.sendMessage(colorize("&aCleared all overrides for &e" + groupName));
+        return true;
+    }
+
+    private boolean handleGroupCheck(CommandSender sender, String[] args) {
+        if (args.length < 4) {
+            sender.sendMessage(colorize("&cUsage: /itemlimit group check <group> <item>"));
+            return true;
+        }
+
+        String groupName = args[2];
+        String rawName = String.join(" ", Arrays.copyOfRange(args, 3, args.length));
+        Material material = parseMaterial(rawName);
+
+        if (material == null) {
+            sender.sendMessage(colorize("&cInvalid item: &e" + rawName));
+            return true;
+        }
+
+        Integer limit = itemLimitManager.getGroupLimits(groupName).get(material);
+        if (limit == null) {
+            sender.sendMessage(colorize("&e" + groupName + " &7has no override for &e" + formatMaterialName(material) + " &7(the default applies)."));
+        } else if (limit == 0) {
+            sender.sendMessage(colorize("&e" + groupName + " &7still bans &e" + formatMaterialName(material) + " &7unless another matching group raises it."));
+        } else {
+            sender.sendMessage(colorize("&e" + groupName + " &7players can have up to &6" + limit + " &7" + formatMaterialName(material)));
+        }
+
+        return true;
+    }
+
+    private boolean handleGroupGroups(CommandSender sender) {
+        Set<String> groups = itemLimitManager.getGroupNames();
+
+        if (groups.isEmpty()) {
+            sender.sendMessage(colorize("&eNo item limit groups are configured."));
+            sender.sendMessage(colorize("&7Use &e/itemlimit group add <group> <item> [quantity] &7to create one."));
+            return true;
+        }
+
+        sender.sendMessage(colorize("&6&m----------&r &e&lItem Limit Groups &6&m----------"));
+        for (String group : new TreeSet<>(groups)) {
+            int itemCount = itemLimitManager.getGroupLimits(group).size();
+            sender.sendMessage(colorize("&8• &e" + group + " &7(" + ItemLimitManager.groupPermission(group)
+                    + ") &7- " + itemCount + " item" + (itemCount == 1 ? "" : "s")));
+        }
+        sender.sendMessage(colorize("&6&m---------------------------------------"));
+
+        return true;
+    }
+
+    private void sendGroupHelp(CommandSender sender) {
+        sender.sendMessage(colorize("&6&m----------&r &e&lItem Limit Groups &6&m----------"));
+        sender.sendMessage(colorize("&e/itemlimit group add <group> <item> [max] &7- Set what <group> is allowed"));
+        sender.sendMessage(colorize("&e/itemlimit group remove <group> <item> &7- Drop that override"));
+        sender.sendMessage(colorize("&e/itemlimit group list <group> [page] &7- List a group's overrides"));
+        sender.sendMessage(colorize("&e/itemlimit group clear <group> &7- Wipe a group's overrides"));
+        sender.sendMessage(colorize("&e/itemlimit group check <group> <item> &7- Check one override"));
+        sender.sendMessage(colorize("&e/itemlimit group groups &7- List every configured group"));
+        sender.sendMessage(colorize("&7Grant &eitemlimiter.group.<group> &7(e.g. with LuckPerms) so a player counts as that group."));
+        sender.sendMessage(colorize("&7If someone matches more than one group, the highest number wins - groups only raise the default, never lower it."));
+        sender.sendMessage(colorize("&6&m---------------------------------------"));
+    }
+
     private void sendHelp(CommandSender sender) {
         sender.sendMessage(colorize("&6&m----------&r &e&lItem Limiter &6&m----------"));
         sender.sendMessage(colorize("&e/itemlimit add <item> [quantity] &7- Limit an item"));
@@ -394,6 +646,7 @@ public class ItemLimitCommand implements CommandExecutor, TabCompleter {
         sender.sendMessage(colorize("&e/itemlimit clear &7- Clear all limited items"));
         sender.sendMessage(colorize("&e/itemlimit containers <on|off> &7- Toggle counting items inside bundles/shulker boxes"));
         sender.sendMessage(colorize("&e/itemlimit info <player> &7- Show a player's current counts of limited items"));
+        sender.sendMessage(colorize("&e/itemlimit group &7- Give different groups (VIP, etc) their own, higher limits"));
         sender.sendMessage(colorize("&e/itemlimit reload &7- Reload config.yml and limited-items.yml"));
         sender.sendMessage(colorize("&6&m---------------------------------------"));
     }
@@ -423,6 +676,8 @@ public class ItemLimitCommand implements CommandExecutor, TabCompleter {
 
         if (args.length == 1) {
             completions.addAll(SUB_COMMANDS);
+        } else if (args[0].equalsIgnoreCase("group")) {
+            completions.addAll(groupTabComplete(args));
         } else if (args.length == 2) {
             switch (args[0].toLowerCase(Locale.ROOT)) {
                 case "add", "check" -> completions.addAll(ITEM_NAMES);
@@ -445,5 +700,33 @@ public class ItemLimitCommand implements CommandExecutor, TabCompleter {
         return completions.stream()
                 .filter(s -> s.toLowerCase(Locale.ROOT).startsWith(prefix))
                 .toList();
+    }
+
+    private List<String> groupTabComplete(String[] args) {
+        if (args.length == 2) {
+            return GROUP_SUB_COMMANDS;
+        }
+
+        if (args.length == 3) {
+            return switch (args[1].toLowerCase(Locale.ROOT)) {
+                case "add", "remove", "list", "clear", "check" -> new ArrayList<>(itemLimitManager.getGroupNames());
+                default -> List.of();
+            };
+        }
+
+        if (args.length == 4) {
+            return switch (args[1].toLowerCase(Locale.ROOT)) {
+                case "add", "check" -> ITEM_NAMES;
+                case "remove" -> itemLimitManager.getGroupLimits(args[2]).keySet().stream()
+                        .map(Material::name).sorted().toList();
+                default -> List.of();
+            };
+        }
+
+        if (args.length == 5 && args[1].equalsIgnoreCase("add")) {
+            return List.of("0", "1", "8", "16", "32", "64");
+        }
+
+        return List.of();
     }
 }

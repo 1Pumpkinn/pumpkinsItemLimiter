@@ -9,7 +9,7 @@ description: A minecraft plugin that let's you limit any item in the players inv
 commands:
   itemlimit:
     description: Manage item limitations
-    usage: /<command> <add|remove|list|check|clear|containers|info|reload> [item]
+    usage: /<command> <add|remove|list|check|clear|containers|info|group|reload> [item]
     permission: itemlimiter.admin
     aliases: [ il, limititem, itemban ]
 
@@ -23,3 +23,6 @@ permissions:
   itemlimiter.on:
     description: Item limits affect this player (granted to everyone by default)
     default: true
+  # Group permissions (itemlimiter.group.<name>) are created on the fly from
+  # whatever groups you set up with /itemlimit group add - see group-limits.yml.
+  # They all default to false, so granting one is what puts a player in that group.
