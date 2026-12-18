@@ -29,7 +29,7 @@ public class ExcessEnforcer {
      * single summary message if anything was dropped.
      */
     public void checkAndDropAllExcess(Player player) {
-        if (!itemLimitManager.hasLimitedItems()) return;
+        if (!itemLimitManager.hasAnyLimits()) return;
         if (itemLimitManager.isExempt(player)) return;
 
         Map<Material, Integer> counts = itemLimitManager.countLimitedItems(player);

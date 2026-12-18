@@ -8,6 +8,10 @@ settings:
   # Minimum seconds between repeated chat messages of the same type per player.
   message-cooldown-seconds: 5
 
+# Per-group item limits (e.g. a VIP group allowed more Ender Pearls than
+# everyone else) aren't configured here - they live in group-limits.yml and
+# are managed with /itemlimit group. See /itemlimit group for the commands.
+
 messages:
   item-banned: "&e{item} &chas been banned!"
   item-limited-quantity: "&e{item} &climited to &6{quantity}"
